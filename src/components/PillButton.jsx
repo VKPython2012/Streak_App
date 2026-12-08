@@ -1,4 +1,17 @@
-function PillButton({ variant = 'outline', selected = false, className = '', children, ...rest }) {
+import { useMagnetic } from '../hooks/useMagnetic';
+
+function PillButton({
+  variant = 'outline',
+  selected = false,
+  className = '',
+  disabled = false,
+  onPointerMove,
+  onPointerLeave,
+  onBlur,
+  children,
+  ...rest
+}) {
+  const { ref, handlePointerMove, resetOffset } = useMagnetic(disabled);
   const isPrimaryOrSelected = selected || variant === 'primary';
 
   const baseClasses = selected
@@ -13,8 +26,22 @@ function PillButton({ variant = 'outline', selected = false, className = '', chi
 
   return (
     <button
+      ref={ref}
       type="button"
+      disabled={disabled}
       {...rest}
+      onPointerMove={(e) => {
+        handlePointerMove(e);
+        onPointerMove?.(e);
+      }}
+      onPointerLeave={(e) => {
+        resetOffset();
+        onPointerLeave?.(e);
+      }}
+      onBlur={(e) => {
+        resetOffset();
+        onBlur?.(e);
+      }}
       className={`group relative isolate cursor-pointer overflow-hidden rounded-full font-medium shadow-sm transition duration-300 hover:shadow-md active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none dark:shadow-black/40 ${baseClasses} ${className}`}
     >
       <span

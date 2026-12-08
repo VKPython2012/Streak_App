@@ -1,4 +1,18 @@
-function RoundButton({ label, size = 'md', active = false, className = '', children, ...rest }) {
+import { useMagnetic } from '../hooks/useMagnetic';
+
+function RoundButton({
+  label,
+  size = 'md',
+  active = false,
+  className = '',
+  disabled = false,
+  onPointerMove,
+  onPointerLeave,
+  onBlur,
+  children,
+  ...rest
+}) {
+  const { ref, handlePointerMove, resetOffset } = useMagnetic(disabled);
   const sizeClasses = size === 'sm' ? 'h-10 w-10' : 'h-14 w-14';
 
   const baseClasses = active
@@ -11,9 +25,23 @@ function RoundButton({ label, size = 'md', active = false, className = '', child
 
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={label}
+      disabled={disabled}
       {...rest}
+      onPointerMove={(e) => {
+        handlePointerMove(e);
+        onPointerMove?.(e);
+      }}
+      onPointerLeave={(e) => {
+        resetOffset();
+        onPointerLeave?.(e);
+      }}
+      onBlur={(e) => {
+        resetOffset();
+        onBlur?.(e);
+      }}
       className={`group relative isolate flex cursor-pointer items-center justify-center overflow-hidden rounded-full border shadow-sm transition duration-300 hover:shadow-md active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none dark:shadow-black/40 ${sizeClasses} ${baseClasses} ${className}`}
     >
       <span

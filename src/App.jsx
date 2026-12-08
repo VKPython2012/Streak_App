@@ -3,6 +3,7 @@ import { useAuth } from './hooks/useAuth';
 import { usePreferences } from './hooks/usePreferences';
 import { useTheme } from './hooks/useTheme';
 import AmbientBackground from './components/AmbientBackground';
+import CustomCursor from './components/CustomCursor';
 import HabitTracker from './components/HabitTracker';
 import IntroScreen from './components/IntroScreen';
 import SignInScreen from './components/SignInScreen';
@@ -40,6 +41,7 @@ function App() {
   return (
     <>
       <AmbientBackground />
+      <CustomCursor />
       {introState !== 'pending' &&
         (loading ? (
           loadingElement

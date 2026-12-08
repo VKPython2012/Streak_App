@@ -1,14 +1,34 @@
+import CountUp from './CountUp';
+
 function PlayerStats({ level, xpIntoLevel, xpPerLevel, bestStreak, todayDone, todayTotal }) {
   const xpPercent = Math.min(100, Math.max(0, (xpIntoLevel / xpPerLevel) * 100));
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:flex lg:h-full lg:flex-col">
       <div className="col-span-2 flex flex-1 items-center gap-4 rounded-2xl bg-sky-50/70 px-4 py-3 dark:bg-white/5 lg:col-auto lg:py-0">
-        <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full border-2 border-sky-300 dark:border-sky-400">
-          <span className="font-display text-3xl font-bold leading-none text-sky-600 dark:text-sky-300">
+        <div className="relative flex h-20 w-20 shrink-0 flex-col items-center justify-center overflow-hidden rounded-full border-2 border-sky-300 bg-white/40 dark:border-sky-400 dark:bg-white/[0.02]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 bg-sky-300/35 transition-[height] duration-500 motion-reduce:transition-none dark:bg-sky-400/25"
+            style={{ height: `${xpPercent}%` }}
+          >
+            {xpPercent > 0 && xpPercent < 100 && (
+              <svg
+                viewBox="0 0 160 12"
+                preserveAspectRatio="none"
+                className="absolute -top-1.5 left-0 h-2.5 w-[200%] animate-wave text-sky-300/45 motion-reduce:animate-none dark:text-sky-400/35"
+              >
+                <path
+                  d="M0 6 Q 20 0 40 6 T 80 6 T 120 6 T 160 6 L 160 12 L 0 12 Z"
+                  fill="currentColor"
+                />
+              </svg>
+            )}
+          </div>
+          <span className="relative z-10 font-display text-3xl font-bold leading-none text-sky-600 dark:text-sky-300">
             {level}
           </span>
-          <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
+          <span className="relative z-10 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
             Level
           </span>
         </div>
@@ -17,7 +37,7 @@ function PlayerStats({ level, xpIntoLevel, xpPerLevel, bestStreak, todayDone, to
             XP
           </p>
           <p className="font-display text-2xl font-bold" aria-label={`${xpIntoLevel} of ${xpPerLevel} XP`}>
-            {xpIntoLevel}/{xpPerLevel}
+            <CountUp value={xpIntoLevel} />/{xpPerLevel}
           </p>
           <div
             role="progressbar"
@@ -39,7 +59,7 @@ function PlayerStats({ level, xpIntoLevel, xpPerLevel, bestStreak, todayDone, to
           Best Streak
         </p>
         <p className="font-display text-3xl font-bold lg:text-4xl">
-          {bestStreak} {bestStreak === 1 ? 'Day' : 'Days'}
+          <CountUp value={bestStreak} /> {bestStreak === 1 ? 'Day' : 'Days'}
         </p>
       </div>
       <div className="flex flex-1 flex-col justify-center rounded-2xl bg-sky-50/70 px-4 py-3 dark:bg-white/5 lg:py-0">
@@ -47,7 +67,7 @@ function PlayerStats({ level, xpIntoLevel, xpPerLevel, bestStreak, todayDone, to
           Today
         </p>
         <p className="font-display text-3xl font-bold">
-          {todayDone}/{todayTotal}{' '}
+          <CountUp value={todayDone} />/{todayTotal}{' '}
           <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
             Done
           </span>

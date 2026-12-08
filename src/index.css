@@ -13,6 +13,10 @@
   --animate-swim: swim 60s linear infinite;
   --animate-swim-reverse: swim-reverse 60s linear infinite;
   --animate-bob: bob 4s ease-in-out infinite alternate;
+  --animate-wave: wave 5s linear infinite;
+  --animate-ripple: ripple 0.55s ease-out forwards;
+  --animate-reveal-up: reveal-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-marquee: marquee 34s linear infinite;
 
   @keyframes pop {
     0% { transform: scale(1); }
@@ -48,6 +52,26 @@
   @keyframes bob {
     from { transform: translateY(-6px); }
     to { transform: translateY(6px); }
+  }
+
+  @keyframes wave {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  @keyframes ripple {
+    0% { opacity: 0.75; transform: scale(0.7); }
+    100% { opacity: 0; transform: scale(2.1); }
+  }
+
+  @keyframes reveal-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
   }
 }
 
