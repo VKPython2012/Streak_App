@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePreferences } from '../hooks/usePreferences';
+import { getNextBonusTier } from '../lib/streaks';
 
 const HOLD_DURATION_MS = 550;
 
@@ -10,8 +11,11 @@ function HabitCard({
   isDone,
   subtitle,
   streak,
+  bestStreak = 0,
+  recentDays = [],
   onToggle,
   onEdit,
+  onInspect,
   isDeleteMode,
   onDelete,
 }) {
@@ -110,6 +114,9 @@ function HabitCard({
     }
   }
 
+  const atRisk = !isDeleteMode && type === 'good' && streak >= 1 && !isDone;
+  const nextTier = type === 'good' ? getNextBonusTier(streak) : null;
+
   let cardVariantClasses =
     'border-sky-100 bg-white/70 hover:-translate-y-0.5 hover:border-sky-300 dark:border-sky-900/50 dark:bg-white/[0.04] dark:hover:border-sky-400';
   if (isDeleteMode) {
@@ -118,6 +125,9 @@ function HabitCard({
   } else if (type === 'good' && isDone) {
     cardVariantClasses =
       'border-sky-300 bg-sky-50 hover:-translate-y-0.5 hover:border-sky-300 dark:border-sky-400/60 dark:bg-sky-400/10 dark:hover:border-sky-400';
+  } else if (atRisk) {
+    cardVariantClasses =
+      'border-amber-300/80 bg-white/75 hover:-translate-y-0.5 hover:border-amber-400 dark:border-amber-400/45 dark:bg-amber-400/[0.04] dark:hover:border-amber-400';
   }
 
   let iconColorClasses = 'text-slate-400 dark:text-sky-100/40';
@@ -127,6 +137,8 @@ function HabitCard({
     iconColorClasses = 'text-sky-600 dark:text-sky-300';
   } else if (isDone) {
     iconColorClasses = 'text-slate-900 dark:text-sky-50';
+  } else if (atRisk) {
+    iconColorClasses = 'text-amber-500 dark:text-amber-300';
   }
 
   const shouldPop = type === 'good' && isDone && popCount > 0;
@@ -148,33 +160,104 @@ function HabitCard({
         />
       )}
 
-      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
-        <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
+      <div className="relative z-10 flex min-w-0 flex-1 items-start gap-4">
+        <span className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
           {String(index).padStart(2, '0')}
         </span>
-        <div className="min-w-0">
-          <p className="truncate font-display text-xl font-semibold">{name}</p>
-          <p className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {onInspect && !isDeleteMode ? (
+              <button
+                type="button"
+                onClick={onInspect}
+                className="cursor-pointer truncate text-left font-display text-xl font-semibold transition hover:text-sky-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 dark:hover:text-sky-300"
+              >
+                {name}
+              </button>
+            ) : (
+              <p className="truncate font-display text-xl font-semibold">{name}</p>
+            )}
+            {atRisk && (
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                Keep alive
+              </span>
+            )}
+          </div>
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500 dark:text-sky-100/60">
             {isDeleteMode ? (
               <span className="text-red-500 dark:text-red-400">Hold to delete</span>
             ) : (
               <>
-                {type === 'good' && streak >= 3 && (
-                  <span
-                    className="material-symbols-outlined text-[18px]! text-orange-500 dark:text-orange-400"
-                    aria-hidden="true"
-                  >
-                    local_fire_department
+                <span className="flex items-center gap-1">
+                  {type === 'good' && streak >= 3 && (
+                    <span
+                      className="material-symbols-outlined text-[18px]! text-orange-500 dark:text-orange-400"
+                      aria-hidden="true"
+                    >
+                      local_fire_department
+                    </span>
+                  )}
+                  {subtitle}
+                </span>
+                {type === 'good' && nextTier && (
+                  <span className="text-[10px] text-sky-600/80 dark:text-sky-300/70">
+                    · {streak}/{nextTier.threshold} to +{nextTier.bonus}xp
                   </span>
                 )}
-                {subtitle}
+                {type === 'good' && bestStreak > 0 && (
+                  <span className="text-[10px] text-slate-400 dark:text-sky-100/45">
+                    · Best {bestStreak}d
+                  </span>
+                )}
               </>
             )}
-          </p>
+          </div>
+
+          {!isDeleteMode && recentDays.length > 0 && (
+            <div className="mt-2 flex items-center gap-1" aria-label="Last 7 days">
+              {recentDays.map((day) => {
+                let pillClass =
+                  'bg-sky-100/70 text-slate-400 dark:bg-white/5 dark:text-sky-100/40';
+                if (day.isDone) {
+                  pillClass =
+                    type === 'good'
+                      ? 'bg-sky-300 font-semibold text-sky-950 dark:bg-sky-400'
+                      : 'bg-rose-400/80 font-semibold text-white';
+                } else if (day.isToday) {
+                  pillClass = atRisk
+                    ? 'border border-amber-400 text-amber-600 dark:text-amber-300'
+                    : 'border border-sky-300 text-sky-600 dark:border-sky-400/70 dark:text-sky-300';
+                }
+
+                return (
+                  <span
+                    key={day.date}
+                    title={`${day.dayMonth}: ${day.isDone ? (type === 'good' ? 'done' : 'slip') : 'missed'}`}
+                    className={`flex h-5 w-5 items-center justify-center rounded-md font-mono text-[9px] uppercase ${pillClass}`}
+                  >
+                    {day.shortLabel}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       <div className="relative z-10 flex items-center gap-2">
+        {!isDeleteMode && onInspect && (
+          <button
+            type="button"
+            onClick={onInspect}
+            aria-label={`View ${name} insights`}
+            className="flex cursor-pointer items-center justify-center text-slate-400 transition hover:text-sky-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 dark:text-sky-100/40 dark:hover:text-sky-300"
+          >
+            <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">
+              insights
+            </span>
+          </button>
+        )}
         {!isDeleteMode && onEdit && (
           <button
             type="button"

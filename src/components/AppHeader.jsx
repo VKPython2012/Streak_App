@@ -3,7 +3,14 @@ import { usePreferences } from '../hooks/usePreferences';
 import RoundButton from './RoundButton';
 import ThemeToggle from './ThemeToggle';
 
-function AppHeader({ theme, onToggleTheme, onOpenBreathing, onOpenMenu }) {
+function AppHeader({
+  theme,
+  onToggleTheme,
+  onOpenBadges,
+  unlockedBadgeCount = 0,
+  onOpenBreathing,
+  onOpenMenu,
+}) {
   const { soundOn, setSoundOn } = usePreferences();
   const [now, setNow] = useState(() => new Date());
 
@@ -38,6 +45,27 @@ function AppHeader({ theme, onToggleTheme, onOpenBreathing, onOpenMenu }) {
         {date} · {time}
       </p>
       <div className="flex items-center gap-2">
+        {onOpenBadges && (
+          <div className="relative">
+            <RoundButton
+              size="sm"
+              label={`Open streak badges (${unlockedBadgeCount} unlocked)`}
+              onClick={onOpenBadges}
+            >
+              <span className="material-symbols-outlined text-[20px]!" aria-hidden="true">
+                emoji_events
+              </span>
+            </RoundButton>
+            {unlockedBadgeCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-sky-400 px-1 font-mono text-[9px] font-bold text-sky-950"
+              >
+                {unlockedBadgeCount}
+              </span>
+            )}
+          </div>
+        )}
         <RoundButton
           size="sm"
           label={soundOn ? 'Mute sound effects' : 'Enable sound effects'}

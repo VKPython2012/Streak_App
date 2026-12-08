@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePreferences } from '../hooks/usePreferences';
 import AppHeader from './AppHeader';
+import BadgesModal from './BadgesModal';
 import BreathingModal from './BreathingModal';
+import CelebrationBurst from './CelebrationBurst';
 import Creatures from './Creatures';
 import HabitCard from './HabitCard';
+import HabitDetailModal from './HabitDetailModal';
 import LevelUpOverlay from './LevelUpOverlay';
 import MenuModal from './MenuModal';
 import NewHabitCard from './NewHabitCard';
@@ -14,6 +17,7 @@ import RoundButton from './RoundButton';
 import SectionLabel from './SectionLabel';
 import StatsPanel from './StatsPanel';
 import Toast from './Toast';
+import { evaluateBadges } from '../lib/badges';
 import { getLocalDateString } from '../lib/dates';
 import { fetchDoneLogs } from '../lib/fetchDoneLogs';
 import { getDailyMessage } from '../lib/messages';
@@ -21,8 +25,10 @@ import { playSound } from '../lib/sound';
 import {
   calculateBestStreak,
   calculateCurrentStreak,
+  getRecentDaysStatus,
   getStreakBonus,
   groupDoneDatesByHabit,
+  isStreakMilestone,
 } from '../lib/streaks';
 import { supabase } from '../lib/supabaseClient';
 import {
@@ -40,6 +46,17 @@ const FILTER_OPTIONS = [
   { id: 'bad', label: 'Bad' },
 ];
 
+function getResetCountdownInfo(date = new Date()) {
+  const nextMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+  const diffMin = Math.max(0, Math.floor((nextMidnight - date) / 60000));
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  return {
+    label: `${String(hours).padStart(2, '0')}H ${String(mins).padStart(2, '0')}M`,
+    isUrgent: hours < 4,
+  };
+}
+
 function buildSubtitle(type, streak, isDone) {
   if (type === 'bad') {
     return `Log a slip: ${BAD_SLIP_XP}xp`;
@@ -54,8 +71,10 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
   const [habits, setHabits] = useState([]);
   const [logs, setLogs] = useState([]);
   const [today, setToday] = useState(() => getLocalDateString());
+  const [resetCountdown, setResetCountdown] = useState(() => getResetCountdownInfo());
   const [isCreating, setIsCreating] = useState(false);
   const [editingHabitId, setEditingHabitId] = useState(null);
+  const [inspectedHabitId, setInspectedHabitId] = useState(null);
   const [isDeleteMode, setIsDeleteMode] = useState(false);
   const [filterType, setFilterType] = useState('all');
   const [isLoadingHabits, setIsLoadingHabits] = useState(true);
@@ -63,12 +82,16 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
   const [actionError, setActionError] = useState('');
   const [isSavingHabit, setIsSavingHabit] = useState(false);
   const [restoringHabitId, setRestoringHabitId] = useState(null);
+  const [isBadgesOpen, setIsBadgesOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isBreathingOpen, setIsBreathingOpen] = useState(false);
   const [levelUpBanner, setLevelUpBanner] = useState(null);
+  const [burstKey, setBurstKey] = useState(0);
   const [toast, setToast] = useState(null);
-  const pendingToggleIds = useRef(new Set());
+  const pendingToggleKeys = useRef(new Set());
   const previousLevelRef = useRef(null);
+  const previousUnlockedBadgeIdsRef = useRef(null);
+  const previousPerfectRef = useRef(null);
 
   useEffect(() => {
     let ignore = false;
@@ -113,19 +136,21 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     };
   }, [user.id]);
 
-  // Keep `today` accurate if the app stays open past midnight.
+  // Keep `today` and end-of-day reset countdown accurate while tab stays open.
   useEffect(() => {
-    function syncDate() {
-      const current = getLocalDateString();
+    function syncClock() {
+      const now = new Date();
+      const current = getLocalDateString(now);
       setToday((prev) => (prev === current ? prev : current));
+      setResetCountdown(getResetCountdownInfo(now));
     }
 
-    const intervalId = setInterval(syncDate, 60000);
-    document.addEventListener('visibilitychange', syncDate);
+    const intervalId = setInterval(syncClock, 60000);
+    document.addEventListener('visibilitychange', syncClock);
 
     return () => {
       clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', syncDate);
+      document.removeEventListener('visibilitychange', syncClock);
     };
   }, []);
 
@@ -142,6 +167,10 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
   const doneDatesByHabit = useMemo(() => groupDoneDatesByHabit(logs), [logs]);
   const activeHabits = useMemo(() => habits.filter((h) => h.active), [habits]);
   const deletedHabits = useMemo(() => habits.filter((h) => !h.active), [habits]);
+  const inspectedHabit = useMemo(
+    () => habits.find((h) => h.id === inspectedHabitId) ?? null,
+    [habits, inspectedHabitId],
+  );
 
   const filteredHabits = useMemo(() => {
     if (filterType === 'good') {
@@ -173,6 +202,27 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
 
   const totalXP = useMemo(() => calculateTotalXP(habits, logs), [habits, logs]);
   const level = calculateLevel(totalXP);
+  const xpIntoLevel = calculateXPIntoLevel(totalXP);
+  const activeGoodHabits = activeHabits.filter((h) => h.type === 'good');
+  const todayTotal = activeGoodHabits.length;
+  const todayDone = activeGoodHabits.filter((h) => doneDatesByHabit.get(h.id)?.has(today)).length;
+  const atRiskCount = activeGoodHabits.filter((h) => {
+    const doneDates = doneDatesByHabit.get(h.id) ?? new Set();
+    return !doneDates.has(today) && calculateCurrentStreak(doneDates, today) >= 1;
+  }).length;
+
+  const badgeSummary = useMemo(
+    () =>
+      evaluateBadges({
+        habits,
+        logs,
+        level,
+        bestStreak,
+        todayDone,
+        todayTotal,
+      }),
+    [habits, logs, level, bestStreak, todayDone, todayTotal],
+  );
 
   useEffect(() => {
     document.documentElement.style.setProperty('--depth', String(Math.min(level, 10) / 10));
@@ -181,6 +231,7 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     };
   }, [level]);
 
+  // Level-up celebration.
   useEffect(() => {
     if (isLoadingHabits || loadError) {
       return;
@@ -189,10 +240,59 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     previousLevelRef.current = level;
     if (previous !== null && level > previous) {
       playSound('levelUp', soundOn);
-      const frameId = requestAnimationFrame(() => setLevelUpBanner(level));
+      const frameId = requestAnimationFrame(() => {
+        setLevelUpBanner(level);
+        setBurstKey((k) => k + 1);
+      });
       return () => cancelAnimationFrame(frameId);
     }
   }, [level, isLoadingHabits, loadError, soundOn]);
+
+  // Newly unlocked badge celebration.
+  useEffect(() => {
+    if (isLoadingHabits || loadError) {
+      return;
+    }
+    const unlockedIds = new Set(
+      badgeSummary.badges.filter((b) => b.unlocked).map((b) => b.id),
+    );
+    const previous = previousUnlockedBadgeIdsRef.current;
+    previousUnlockedBadgeIdsRef.current = unlockedIds;
+
+    if (previous === null) {
+      return;
+    }
+
+    const newlyUnlocked = badgeSummary.badges.find(
+      (b) => b.unlocked && !previous.has(b.id),
+    );
+    if (newlyUnlocked) {
+      const frameId = requestAnimationFrame(() => {
+        setBurstKey((k) => k + 1);
+        setToast({ message: `Badge unlocked: ${newlyUnlocked.title}!` });
+      });
+      return () => cancelAnimationFrame(frameId);
+    }
+  }, [badgeSummary, isLoadingHabits, loadError]);
+
+  // Perfect Tide celebration when all active good habits are completed today.
+  useEffect(() => {
+    if (isLoadingHabits || loadError) {
+      return;
+    }
+    const isPerfect = todayTotal > 0 && todayDone === todayTotal;
+    const prev = previousPerfectRef.current;
+    previousPerfectRef.current = { isPerfect, todayTotal };
+
+    if (prev !== null && isPerfect && !prev.isPerfect && prev.todayTotal === todayTotal) {
+      playSound('levelUp', soundOn);
+      const frameId = requestAnimationFrame(() => {
+        setBurstKey((k) => k + 1);
+        setToast({ message: `Perfect Tide! All ${todayTotal} habits complete today` });
+      });
+      return () => cancelAnimationFrame(frameId);
+    }
+  }, [todayDone, todayTotal, isLoadingHabits, loadError, soundOn]);
 
   useEffect(() => {
     if (levelUpBanner === null) {
@@ -210,10 +310,6 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     return () => clearTimeout(timeoutId);
   }, [toast]);
 
-  const xpIntoLevel = calculateXPIntoLevel(totalXP);
-  const activeGoodHabits = activeHabits.filter((h) => h.type === 'good');
-  const todayTotal = activeGoodHabits.length;
-  const todayDone = activeGoodHabits.filter((h) => doneDatesByHabit.get(h.id)?.has(today)).length;
   const dailyMessage = getDailyMessage(today);
 
   const marqueeItems = useMemo(
@@ -221,9 +317,10 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
       `DEPTH ${level * 100} M`,
       `TODAY ${todayDone}/${todayTotal} DONE`,
       `BEST STREAK ${bestStreak} ${bestStreak === 1 ? 'DAY' : 'DAYS'}`,
+      `BADGES ${badgeSummary.unlockedCount}/${badgeSummary.totalCount}`,
       dailyMessage,
     ],
-    [level, todayDone, todayTotal, bestStreak, dailyMessage],
+    [level, todayDone, todayTotal, bestStreak, badgeSummary, dailyMessage],
   );
 
   function setLogDone(habitId, logDate, isDone) {
@@ -243,14 +340,15 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     });
   }
 
-  async function handleToggle(id) {
-    if (pendingToggleIds.current.has(id)) {
+  async function handleToggleDate(id, logDate = getLocalDateString()) {
+    const key = `${id}:${logDate}`;
+    if (pendingToggleKeys.current.has(key)) {
       return;
     }
 
-    const logDate = getLocalDateString();
-    if (logDate !== today) {
-      setToday(logDate);
+    const currentToday = getLocalDateString();
+    if (currentToday !== today) {
+      setToday(currentToday);
     }
 
     const habit = habits.find((h) => h.id === id);
@@ -258,11 +356,21 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     const currentIsDone = doneDates.has(logDate);
     const nextIsDone = !currentIsDone;
 
-    pendingToggleIds.current.add(id);
+    pendingToggleKeys.current.add(key);
     setActionError('');
     setLogDone(id, logDate, nextIsDone);
+
     if (nextIsDone) {
       playSound(habit?.type === 'bad' ? 'slip' : 'complete', soundOn);
+      if (habit?.type === 'good' && logDate === currentToday) {
+        const nextSet = new Set(doneDates);
+        nextSet.add(logDate);
+        const nextStreak = calculateCurrentStreak(nextSet, currentToday);
+        if (isStreakMilestone(nextStreak)) {
+          setBurstKey((k) => k + 1);
+          setToast({ message: `${nextStreak}-day streak on ${habit.name}!` });
+        }
+      }
     } else {
       playSound('undo', soundOn);
     }
@@ -283,8 +391,8 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
       setLogDone(id, logDate, currentIsDone);
       setActionError("Couldn't save that change. Please try again.");
     } finally {
-      pendingToggleIds.current = new Set(
-        [...pendingToggleIds.current].filter((pendingId) => pendingId !== id),
+      pendingToggleKeys.current = new Set(
+        [...pendingToggleKeys.current].filter((pendingKey) => pendingKey !== key),
       );
     }
   }
@@ -321,7 +429,11 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
           active: true,
         },
       ]);
-      if (filterType !== 'all' && filterType !== data.type && !(filterType === 'todo' && data.type === 'good')) {
+      if (
+        filterType !== 'all' &&
+        filterType !== data.type &&
+        !(filterType === 'todo' && data.type === 'good')
+      ) {
         setFilterType('all');
       }
       setIsCreating(false);
@@ -432,6 +544,9 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
       if (editingHabitId === id) {
         setEditingHabitId(null);
       }
+      if (inspectedHabitId === id) {
+        setInspectedHabitId(null);
+      }
       playSound('delete', soundOn);
       if (deletedHabit) {
         setToast({
@@ -465,6 +580,14 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
           setLevelUpBanner(null);
           return;
         }
+        if (inspectedHabitId !== null) {
+          setInspectedHabitId(null);
+          return;
+        }
+        if (isBadgesOpen) {
+          setIsBadgesOpen(false);
+          return;
+        }
         if (isMenuOpen) {
           setIsMenuOpen(false);
           return;
@@ -487,17 +610,40 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
         return;
       }
 
-      if (isTyping || isMenuOpen || isBreathingOpen || levelUpBanner !== null) {
+      if (
+        isTyping ||
+        isMenuOpen ||
+        isBreathingOpen ||
+        isBadgesOpen ||
+        inspectedHabitId !== null ||
+        levelUpBanner !== null
+      ) {
         return;
       }
 
       const key = event.key.toLowerCase();
-      if (key === 'n' && !isCreating && editingHabitId === null && !isDeleteMode && !isLoadingHabits && !loadError) {
+      if (
+        key === 'n' &&
+        !isCreating &&
+        editingHabitId === null &&
+        !isDeleteMode &&
+        !isLoadingHabits &&
+        !loadError
+      ) {
         event.preventDefault();
         setIsCreating(true);
-      } else if (key === 'd' && !isCreating && editingHabitId === null && !isLoadingHabits && !loadError) {
+      } else if (
+        key === 'd' &&
+        !isCreating &&
+        editingHabitId === null &&
+        !isLoadingHabits &&
+        !loadError
+      ) {
         event.preventDefault();
         setIsDeleteMode((prev) => !prev);
+      } else if (key === 'a') {
+        event.preventDefault();
+        setIsBadgesOpen(true);
       } else if (key === 'b') {
         event.preventDefault();
         setIsBreathingOpen(true);
@@ -517,6 +663,8 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     levelUpBanner,
+    inspectedHabitId,
+    isBadgesOpen,
     isMenuOpen,
     isBreathingOpen,
     editingHabitId,
@@ -533,9 +681,12 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
   return (
     <div className="relative z-10 flex min-h-screen flex-col gap-3 p-4 text-slate-900 dark:text-sky-50 lg:h-screen lg:gap-4 lg:p-6">
       <Creatures level={level} />
+      <CelebrationBurst burstKey={burstKey} />
       <AppHeader
         theme={theme}
         onToggleTheme={onToggleTheme}
+        onOpenBadges={() => setIsBadgesOpen(true)}
+        unlockedBadgeCount={badgeSummary.unlockedCount}
         onOpenBreathing={() => setIsBreathingOpen(true)}
         onOpenMenu={() => setIsMenuOpen(true)}
       />
@@ -574,9 +725,21 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
                 {weekday}
               </h1>
             </div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
-              {longDate}
-            </p>
+            <div className="flex flex-col items-end gap-1 text-right">
+              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-slate-500 dark:text-sky-100/60">
+                {longDate}
+              </p>
+              <p
+                className={`font-mono text-[10px] uppercase tracking-[0.16em] ${
+                  resetCountdown.isUrgent && atRiskCount > 0
+                    ? 'font-semibold text-amber-600 dark:text-amber-300'
+                    : 'text-slate-400 dark:text-sky-100/45'
+                }`}
+              >
+                Reset in {resetCountdown.label}
+                {atRiskCount > 0 ? ` · ${atRiskCount} at risk` : ''}
+              </p>
+            </div>
           </div>
 
           {!isLoadingHabits && !loadError && activeHabits.length > 0 && (
@@ -608,7 +771,7 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
                 {[0, 1, 2].map((skeleton) => (
                   <div
                     key={skeleton}
-                    className="h-18 animate-pulse rounded-2xl border border-sky-100 bg-white/50 motion-reduce:animate-none dark:border-sky-900/50 dark:bg-white/[0.04]"
+                    className="h-20 animate-pulse rounded-2xl border border-sky-100 bg-white/50 motion-reduce:animate-none dark:border-sky-900/50 dark:bg-white/[0.04]"
                   />
                 ))}
               </div>
@@ -620,7 +783,9 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
                   <p className="rounded-2xl border border-sky-100 bg-white/50 px-5 py-6 text-center text-sm text-slate-500 dark:border-sky-900/50 dark:bg-white/[0.03] dark:text-sky-100/60">
                     {activeHabits.length === 0
                       ? 'No active habits yet. Tap + below to dive in.'
-                      : 'No habits match this filter.'}
+                      : filterType === 'todo'
+                        ? 'All active good habits are complete for today!'
+                        : 'No habits match this filter.'}
                   </p>
                 )}
                 {filteredHabits.map((habit, index) => {
@@ -644,6 +809,8 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
                   const doneDates = doneDatesByHabit.get(habit.id) ?? new Set();
                   const isDone = doneDates.has(today);
                   const streak = habit.type === 'good' ? calculateCurrentStreak(doneDates, today) : 0;
+                  const habitBest = habit.type === 'good' ? calculateBestStreak(doneDates) : 0;
+                  const recentDays = getRecentDaysStatus(doneDates, today, 7);
                   const subtitle = buildSubtitle(habit.type, streak, isDone);
 
                   return (
@@ -655,7 +822,10 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
                       isDone={isDone}
                       subtitle={subtitle}
                       streak={streak}
-                      onToggle={() => handleToggle(habit.id)}
+                      bestStreak={habitBest}
+                      recentDays={recentDays}
+                      onToggle={() => handleToggleDate(habit.id, today)}
+                      onInspect={() => setInspectedHabitId(habit.id)}
                       onEdit={() => {
                         setIsCreating(false);
                         setEditingHabitId(habit.id);
@@ -710,9 +880,34 @@ function HabitTracker({ user, onSignOut, theme, onToggleTheme }) {
           style={{ animationDelay: '160ms' }}
         >
           <SectionLabel index="03">Stats</SectionLabel>
-          <StatsPanel habits={habits} logs={logs} today={today} />
+          <StatsPanel
+            habits={habits}
+            logs={logs}
+            doneDatesByHabit={doneDatesByHabit}
+            today={today}
+            onSelectHabit={(id) => setInspectedHabitId(id)}
+          />
         </section>
       </div>
+
+      {isBadgesOpen && (
+        <BadgesModal
+          onClose={() => setIsBadgesOpen(false)}
+          badges={badgeSummary.badges}
+          unlockedCount={badgeSummary.unlockedCount}
+          totalCount={badgeSummary.totalCount}
+        />
+      )}
+
+      {inspectedHabit && (
+        <HabitDetailModal
+          habit={inspectedHabit}
+          doneDates={doneDatesByHabit.get(inspectedHabit.id) ?? new Set()}
+          today={today}
+          onToggleDate={handleToggleDate}
+          onClose={() => setInspectedHabitId(null)}
+        />
+      )}
 
       {isMenuOpen && (
         <MenuModal

@@ -1,4 +1,7 @@
-import { addDays } from './dates.js';
+import { addDays, formatDayMonth, getWeekdayIndex } from './dates.js';
+
+const SHORT_WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+export const STREAK_MILESTONES = [3, 7, 14, 30, 50, 100];
 
 export function groupDoneDatesByHabit(logs) {
   const map = new Map();
@@ -72,4 +75,36 @@ export function getStreakBonus(streak) {
     return 5;
   }
   return 0;
+}
+
+export function getNextBonusTier(streak) {
+  if (streak < 3) {
+    return { threshold: 3, bonus: 5 };
+  }
+  if (streak < 7) {
+    return { threshold: 7, bonus: 10 };
+  }
+  if (streak < 14) {
+    return { threshold: 14, bonus: 15 };
+  }
+  return null;
+}
+
+export function isStreakMilestone(streak) {
+  return STREAK_MILESTONES.includes(streak);
+}
+
+export function getRecentDaysStatus(doneDates, today, count = 7) {
+  const days = [];
+  for (let offset = count - 1; offset >= 0; offset -= 1) {
+    const date = addDays(today, -offset);
+    days.push({
+      date,
+      shortLabel: SHORT_WEEKDAYS[getWeekdayIndex(date)],
+      dayMonth: formatDayMonth(date),
+      isDone: doneDates ? doneDates.has(date) : false,
+      isToday: date === today,
+    });
+  }
+  return days;
 }

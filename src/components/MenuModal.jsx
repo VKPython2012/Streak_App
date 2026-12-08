@@ -6,6 +6,7 @@ import SectionLabel from './SectionLabel';
 const SHORTCUTS = [
   { key: 'N', label: 'New habit' },
   { key: 'D', label: 'Delete mode' },
+  { key: 'A', label: 'Badges' },
   { key: 'B', label: 'Breathing mode' },
   { key: 'M', label: 'Menu' },
   { key: 'S', label: 'Toggle sound' },
